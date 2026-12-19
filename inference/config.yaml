@@ -45,6 +45,7 @@ models:
       --cache-type-k q8_0
       --cache-type-v q8_0
       --flash-attn auto
+      --reasoning off
       --jinja
       --metrics
     ttl: 300
@@ -64,6 +65,7 @@ models:
       --cache-type-k q8_0
       --cache-type-v q8_0
       --flash-attn auto
+      --reasoning off
       --jinja
       --metrics
     ttl: 300
@@ -83,6 +85,7 @@ models:
       --cache-type-k q8_0
       --cache-type-v q8_0
       --flash-attn auto
+      --reasoning off
       --jinja
       --metrics
     ttl: 300

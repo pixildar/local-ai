@@ -146,6 +146,13 @@ services:
       UVICORN_WORKERS: "1"
       ENABLE_OLLAMA_API: "false"
       ENABLE_SIGNUP: ${ENABLE_SIGNUP:-false}
+      # Disable ~9.7k tokens of built-in tool schemas injected into every chat (prevents 8192 ctx overflow on local models)
+      DEFAULT_MODEL_METADATA: '{"capabilities":{"builtin_tools":false}}'
+      DEFAULT_MODELS: "gemma-4-e2b"
+      # Disable background title/tags/follow-up calls that queue behind --parallel 1 on RPi 4
+      ENABLE_TITLE_GENERATION: "false"
+      ENABLE_TAGS_GENERATION: "false"
+      ENABLE_FOLLOW_UP_GENERATION: "false"
       # LAN emergency login allowed locally; Nginx :9443 blocks /api/v1/auths/{signin,signup}
       ENABLE_LOGIN_FORM: ${ENABLE_LOGIN_FORM:-true}
       # Authelia OIDC (2FA)
