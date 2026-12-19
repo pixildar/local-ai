@@ -1,0 +1,205 @@
+# Pixildar Local AI Stack — Raspberry Pi 4 (8 GB, ARM64)
+# Includes:
+#   - ai-inference (llama-swap + llama-server ARM64): qwen3.5-4b, qwen3.5-2b, gemma-4-e2b, embeddinggemma-300m
+#   - ai-webui     (Open WebUI :slim): Gemini-like UI + Authelia OIDC + optional Gemini Helium cloud slot
+#   - ai-searxng   (SearXNG): private metasearch for RAG web search
+#   - ai-whisper   (Speaches / faster-whisper, profile: whisper): reusable OpenAI-compatible STT API
+#
+# External networks (create once):
+#   docker network create nginx-proxy
+#   docker network create ai-internal
+
+services:
+  ai-inference:
+    image: ghcr.io/mostlygeek/llama-swap:cpu
+    container_name: ai-inference
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TZ: ${TZ:-Europe/Rome}
+      LOCAL_AI_API_KEY: ${LOCAL_AI_API_KEY}
+      MALLOC_ARENA_MAX: "2"
+    command:
+      - -config
+      - /app/config.yaml
+      - -listen
+      - 0.0.0.0:8080
+    volumes:
+      - ./inference/config.yaml:/app/config.yaml:ro
+      - ${LOCAL_AI_DATA_DIR:-/srv/local-ai}/models:/models:ro
+      - /etc/localtime:/etc/localtime:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health >/dev/null || exit 1"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+      start_interval: 2s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - ai-internal
+
+  ai-searxng:
+    image: searxng/searxng:latest
+    container_name: ai-searxng
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+      - DAC_OVERRIDE
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TZ: ${TZ:-Europe/Rome}
+      SEARXNG_SECRET: ${SEARXNG_SECRET}
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+      - /etc/localtime:/etc/localtime:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 25s
+      start_interval: 3s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - ai-internal
+
+  ai-whisper:
+    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    container_name: ai-whisper
+    profiles: ["whisper"]
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TZ: ${TZ:-Europe/Rome}
+      MALLOC_ARENA_MAX: "2"
+      WHISPER__MODEL: ${WHISPER_MODEL:-Systran/faster-whisper-small}
+      WHISPER__INFERENCE_DEVICE: cpu
+      WHISPER__COMPUTE_TYPE: int8
+      WHISPER__CPU_THREADS: ${WHISPER_CPU_THREADS:-3}
+      WHISPER__TTL: ${WHISPER_TTL:-120}
+      STT_MODEL_TTL: ${WHISPER_TTL:-120}
+      HF_HOME: /data/hf
+    volumes:
+      - ${LOCAL_AI_DATA_DIR:-/srv/local-ai}/whisper:/data/hf
+      - /etc/localtime:/etc/localtime:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/health >/dev/null || exit 1"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 3s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - ai-internal
+
+  ai-webui:
+    image: ghcr.io/open-webui/open-webui:slim
+    container_name: ai-webui
+    user: "1000:1000"
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${WEBUI_HTTP_PORT:-3080}:8080"
+    environment:
+      TZ: ${TZ:-Europe/Rome}
+      HOME: /tmp
+      MALLOC_ARENA_MAX: "2"
+      WEBUI_NAME: ${WEBUI_NAME:-Pixildar AI}
+      WEBUI_URL: ${WEBUI_URL:-https://ai.pixildar.it:9443}
+      CORS_ALLOW_ORIGIN: "${CORS_ALLOW_ORIGIN:-https://ai.pixildar.it:9443;https://raspberrypi.local:8448;https://192.168.1.53:8448;http://raspberrypi.local:3080;http://192.168.1.53:3080}"
+      WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY}
+      # Keep single worker for minimal RAM footprint on Raspberry Pi 4
+      UVICORN_WORKERS: "1"
+      ENABLE_OLLAMA_API: "false"
+      ENABLE_SIGNUP: ${ENABLE_SIGNUP:-false}
+      # LAN emergency login allowed locally; Nginx :9443 blocks /api/v1/auths/{signin,signup}
+      ENABLE_LOGIN_FORM: ${ENABLE_LOGIN_FORM:-true}
+      # Authelia OIDC (2FA)
+      ENABLE_OAUTH_SIGNUP: "true"
+      OAUTH_MERGE_ACCOUNTS_BY_EMAIL: "true"
+      OAUTH_PROVIDER_NAME: Authelia
+      OPENID_PROVIDER_URL: ${OPENID_PROVIDER_URL:-https://auth.pixildar.it:9443/.well-known/openid-configuration}
+      OAUTH_CLIENT_ID: ${OAUTH_CLIENT_ID:-openwebui}
+      OAUTH_CLIENT_SECRET: ${OAUTH_CLIENT_SECRET}
+      OAUTH_SCOPES: "openid email profile groups"
+      ENABLE_OAUTH_ROLE_MANAGEMENT: "true"
+      OAUTH_ALLOWED_ROLES: ${OAUTH_ALLOWED_ROLES:-users,admins}
+      OAUTH_ADMIN_ROLES: ${OAUTH_ADMIN_ROLES:-admins}
+      # Dual OpenAI-compatible providers:
+      #   [0] Local ai-inference (qwen3.5-4b, qwen3.5-2b, gemma-4-e2b)
+      #   [1] Google Gemini API OpenAI endpoint (gemini-4-helium)
+      ENABLE_OPENAI_API: "true"
+      OPENAI_API_BASE_URLS: "http://ai-inference:8080/v1;${GEMINI_OPENAI_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai}"
+      OPENAI_API_KEYS: "${LOCAL_AI_API_KEY};${GEMINI_API_KEY}"
+      OPENAI_API_CONFIGS: '{"0":{"enable":true,"model_ids":["qwen3.5-4b","qwen3.5-2b","gemma-4-e2b"]},"1":{"enable":true,"model_ids":["${GEMINI_CHAT_MODELS:-gemini-4-helium}"]}}'
+      # RAG embeddings offloaded to ai-inference (saves ~600 MB RAM inside WebUI)
+      RAG_EMBEDDING_ENGINE: openai
+      RAG_OPENAI_API_BASE_URL: http://ai-inference:8080/v1
+      RAG_OPENAI_API_KEY: ${LOCAL_AI_API_KEY}
+      RAG_EMBEDDING_MODEL: embeddinggemma-300m
+      # Web Search via private SearXNG
+      ENABLE_WEB_SEARCH: "true"
+      WEB_SEARCH_ENGINE: searxng
+      SEARXNG_QUERY_URL: "http://ai-searxng:8080/search?q=<query>"
+      # Speech-to-Text via reusable ai-whisper (OpenAI-compatible)
+      AUDIO_STT_ENGINE: openai
+      AUDIO_STT_OPENAI_API_BASE_URL: http://ai-whisper:8000/v1
+      AUDIO_STT_OPENAI_API_KEY: ${LOCAL_AI_API_KEY}
+      AUDIO_STT_MODEL: ${WHISPER_MODEL:-Systran/faster-whisper-small}
+    volumes:
+      - ${LOCAL_AI_DATA_DIR:-/srv/local-ai}/open-webui:/app/backend/data
+      - /etc/localtime:/etc/localtime:ro
+    depends_on:
+      ai-inference:
+        condition: service_healthy
+      ai-searxng:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health >/dev/null || exit 1"]
+      interval: 60s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+      start_interval: 3s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - nginx-proxy
+      - ai-internal
+
+networks:
+  nginx-proxy:
+    external: true
+  ai-internal:
+    external: true

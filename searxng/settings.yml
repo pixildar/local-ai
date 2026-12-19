@@ -1,0 +1,37 @@
+# SearXNG configuration for internal AI web search (mounted :ro)
+# Official defaults merged automatically via use_default_settings: true
+use_default_settings: true
+
+general:
+  debug: false
+  instance_name: "Pixildar AI Search"
+  enable_metrics: false
+
+search:
+  safe_search: 0
+  autocomplete: ""
+  default_lang: "auto"
+  formats:
+    - html
+    - json
+
+server:
+  port: 8080
+  bind_address: "0.0.0.0"
+  # Overridden at runtime by SEARXNG_SECRET environment variable
+  secret_key: "changeme-override-via-env"
+  limiter: false
+  public_instance: false
+  image_proxy: false
+  http_protocol_version: "1.1"
+  method: "GET"
+
+redis:
+  url: false
+
+outgoing:
+  request_timeout: 8.0
+  max_request_timeout: 12.0
+  pool_connections: 10
+  pool_maxsize: 10
+  enable_http2: true

@@ -1,0 +1,25 @@
+# Secrets & local environment
+.env
+.env.local
+
+# Downloaded model weights & runtime data (live in /srv/local-ai on host)
+*.gguf
+*.bin
+*.onnx
+*.safetensors
+models/
+.docker-data/
+
+# Databases & logs
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+logs/
+
+# Python / OS artifacts
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store

@@ -1,0 +1,102 @@
+# llama-swap configuration for Raspberry Pi 4 (8 GB, Cortex-A72 ARM64)
+# Validates with: llama-swap -config /app/config.yaml -validate
+
+# Allow cold-loading 3-4 GB GGUF + mmproj from USB-NVMe SSD
+healthCheckTimeout: 180
+startPort: 10001
+
+# Protect all inference endpoints inside ai-internal with a Bearer API key
+apiKeys:
+  - "${env.LOCAL_AI_API_KEY}"
+
+# Keep LLM group and embedding group independent so RAG indexing never evicts the active LLM,
+# while strictly allowing AT MOST ONE heavy LLM in RAM at any moment.
+routing:
+  router:
+    use: group
+    settings:
+      groups:
+        "llm":
+          swap: true
+          exclusive: false
+          members:
+            - "qwen3.5-4b"
+            - "qwen3.5-2b"
+            - "gemma-4-e2b"
+        "embed":
+          swap: true
+          exclusive: false
+          members:
+            - "embeddinggemma-300m"
+
+models:
+  # 1. Primary VLM/LLM — EatAss/PayAss OCR + strict JSON + high-quality chat
+  "qwen3.5-4b":
+    cmd: >-
+      /app/llama-server
+      --model /models/Qwen3.5-4B-Q4_K_M.gguf
+      --mmproj /models/Qwen3.5-4B-mmproj-F16.gguf
+      --host 127.0.0.1
+      --port ${PORT}
+      --ctx-size 8192
+      --parallel 1
+      --threads 3
+      --threads-batch 4
+      --cache-type-k q8_0
+      --cache-type-v q8_0
+      --flash-attn auto
+      --jinja
+      --metrics
+    ttl: 300
+
+  # 2. Fast VLM/LLM — lightweight everyday chat (~2x faster on RPi 4)
+  "qwen3.5-2b":
+    cmd: >-
+      /app/llama-server
+      --model /models/Qwen3.5-2B-Q4_K_M.gguf
+      --mmproj /models/Qwen3.5-2B-mmproj-F16.gguf
+      --host 127.0.0.1
+      --port ${PORT}
+      --ctx-size 8192
+      --parallel 1
+      --threads 3
+      --threads-batch 4
+      --cache-type-k q8_0
+      --cache-type-v q8_0
+      --flash-attn auto
+      --jinja
+      --metrics
+    ttl: 300
+
+  # 3. 3rd Profile — Gemma 4 E2B IT (natural RU/IT/EN humor & multimodal A/B)
+  "gemma-4-e2b":
+    cmd: >-
+      /app/llama-server
+      --model /models/gemma-4-E2B-it-Q4_K_M.gguf
+      --mmproj /models/gemma-4-E2B-it-mmproj-F16.gguf
+      --host 127.0.0.1
+      --port ${PORT}
+      --ctx-size 8192
+      --parallel 1
+      --threads 3
+      --threads-batch 4
+      --cache-type-k q8_0
+      --cache-type-v q8_0
+      --flash-attn auto
+      --jinja
+      --metrics
+    ttl: 300
+
+  # 4. Lightweight RAG embeddings for Open WebUI (~330 MB on demand, avoids PyTorch bloat)
+  "embeddinggemma-300m":
+    cmd: >-
+      /app/llama-server
+      --model /models/embeddinggemma-300M-Q8_0.gguf
+      --embedding
+      --pooling mean
+      --host 127.0.0.1
+      --port ${PORT}
+      --ctx-size 2048
+      --parallel 1
+      --threads 3
+    ttl: 180
